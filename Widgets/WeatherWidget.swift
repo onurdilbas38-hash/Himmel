@@ -22,7 +22,9 @@ struct PlaceEntity: AppEntity {
     }
 
     var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(title: "\(place.name)", subtitle: "\(place.detail)")
+        place.isCurrent
+            ? DisplayRepresentation(title: "Aktueller Standort", subtitle: "Folgt deinem iPhone")
+            : DisplayRepresentation(title: "\(place.name)", subtitle: "\(place.detail)")
     }
 }
 
@@ -33,10 +35,12 @@ struct PlaceEntityQuery: EntityStringQuery {
 
     func entities(matching string: String) async throws -> [PlaceEntity] {
         guard string.count >= 2 else { return [] }
-        return try await OpenMeteo.search(string).map { PlaceEntity($0) }
+        let own = ["aktueller standort", "mein standort"].contains { $0.contains(string.lowercased()) }
+        let found = ((try? await OpenMeteo.search(string)) ?? []).map { PlaceEntity($0) }
+        return (own ? [PlaceEntity(.current)] : []) + found
     }
 
-    func suggestedEntities() async throws -> [PlaceEntity] { [PlaceEntity(.solingen)] }
+    func suggestedEntities() async throws -> [PlaceEntity] { [PlaceEntity(.current), PlaceEntity(.solingen)] }
 }
 
 struct WeatherIntent: WidgetConfigurationIntent {
@@ -51,6 +55,14 @@ struct WeatherEntry: TimelineEntry {
     var date: Date
     var place: String
     var data: WeatherData?
+    var note = "Gerade keine Daten"
+}
+
+/// Eine Instanz für alle Widgets, damit sich Abfragen nicht überholen.
+@MainActor
+enum WidgetLocation {
+    private static let service = LocationService()
+    static func current() async throws -> LocationService.Fix { try await service.forWidget() }
 }
 
 struct WeatherProvider: AppIntentTimelineProvider {
@@ -65,16 +77,32 @@ struct WeatherProvider: AppIntentTimelineProvider {
     func timeline(for configuration: WeatherIntent, in context: Context) async -> Timeline<WeatherEntry> {
         let first = await load(configuration)
         // Alle 5 Minuten ein Eintrag, damit „In 20 Minuten Regen“ mitzählt.
-        let entries = (0..<18).map { WeatherEntry(date: first.date.addingTimeInterval(Double($0) * 300), place: first.place, data: first.data) }
+        let entries = (0..<18).map { WeatherEntry(date: first.date.addingTimeInterval(Double($0) * 300), place: first.place, data: first.data, note: first.note) }
         return Timeline(entries: entries, policy: .after(first.date.addingTimeInterval(first.data == nil ? 600 : 1500)))
     }
 
     private func load(_ configuration: WeatherIntent) async -> WeatherEntry {
-        let place = configuration.place?.place ?? .solingen
+        var place = configuration.place?.place ?? .solingen
         let key = "widget-\(place.id)"
-        let data = await WeatherService.load(place, previous: Store.load(WeatherData.self, key), scope: .widget)
+        let previous = Store.load(WeatherData.self, key)
+        if place.isCurrent {
+            do {
+                let fix = try await WidgetLocation.current()
+                place.lat = fix.lat
+                place.lon = fix.lon
+            } catch LocationError.denied {
+                // Ohne Erlaubnis keinen alten Ort zeigen, der als aktueller gelesen wird.
+                return WeatherEntry(date: Date(), place: place.name, data: nil, note: "Erlaube den Standort in den iPhone-Einstellungen unter Himmel.")
+            } catch {
+                guard let known = previous?.place else {
+                    return WeatherEntry(date: Date(), place: place.name, data: nil, note: "Standort gerade nicht verfügbar")
+                }
+                place = known
+            }
+        }
+        let data = await WeatherService.load(place, previous: previous, scope: .widget)
         if !data.hours.isEmpty { Store.save(data, key) }
-        return WeatherEntry(date: Date(), place: place.name, data: data.hours.isEmpty ? nil : data)
+        return WeatherEntry(date: Date(), place: data.place.name, data: data.hours.isEmpty ? nil : data)
     }
 }
 
@@ -145,14 +173,18 @@ struct WeatherWidgetView: View {
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.place).font(.headline)
-                Text("Gerade keine Daten").font(.caption)
+                Text(entry.note).font(.caption)
             }
         }
     }
 
     private func head(_ current: Current, size: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(entry.place).font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+            HStack(spacing: 3) {
+                if entry.data?.place.isCurrent == true { Image(systemName: "location.fill").font(.system(size: 9)) }
+                Text(entry.place).font(.caption.weight(.medium)).lineLimit(1)
+            }
+            .foregroundStyle(.secondary)
             HStack(spacing: 8) {
                 Text(Format.degrees(current.temp)).font(.system(size: size, weight: .light, design: .rounded))
                 WeatherSymbol(sky: current.sky, day: current.day).font(.title2)

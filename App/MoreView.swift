@@ -123,7 +123,7 @@ struct PlacesView: View {
             List {
                 if text.isEmpty {
                     if !model.places.contains(where: \.isCurrent) {
-                        Button { choose(Place(name: "Mein Standort", detail: "", lat: 0, lon: 0, isCurrent: true)) } label: {
+                        Button { choose(.current) } label: {
                             Label("Aktuellen Standort nutzen", systemImage: "location.fill")
                         }
                     }

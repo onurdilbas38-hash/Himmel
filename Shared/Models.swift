@@ -12,6 +12,9 @@ struct Place: Codable, Hashable, Identifiable, Sendable {
 
     static let solingen = Place(name: "Solingen", detail: "Nordrhein-Westfalen", lat: 51.1734, lon: 7.0845)
 
+    /// Platzhalter, bis die erste Ortung da ist
+    static let current = Place(name: "Mein Standort", detail: "", lat: 0, lon: 0, isCurrent: true)
+
     /// Zwei Nachkommastellen (rund 1 km) reichen fürs Wetter und verraten keine genaue Adresse.
     static func short(_ value: Double) -> String {
         String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), value)

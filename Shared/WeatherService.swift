@@ -30,13 +30,16 @@ enum WeatherService {
                     return .radar(radar.points, radar.issued)
                 }
             }
-            if scope == .full {
+            // Die Warnungen nennen auch den Ortsnamen, den das Widget am Standort braucht.
+            if scope == .full || place.isCurrent {
                 group.addTask {
                     await attempt(.alerts) {
                         let result = try await BrightSky.alerts(place: place)
                         return .alerts(result.alerts, result.town)
                     }
                 }
+            }
+            if scope == .full {
                 group.addTask { await attempt(.air) { .air(try await OpenMeteo.air(place: place)) } }
             }
             for await part in group { parts.append(part) }

@@ -31,13 +31,26 @@ final class LocationService: NSObject {
         if let last, Date().timeIntervalSince(last.date) < 300 { return last }
         let status = manager.authorizationStatus
         if status == .denied || status == .restricted { throw LocationError.denied }
+        // Beim ersten Mal braucht die Abfrage Zeit zum Lesen.
+        return try await request(status, timeout: status == .notDetermined ? 60 : 12)
+    }
+
+    /// Fürs Widget: Es darf selbst nicht nach der Erlaubnis fragen und hat wenig Zeit.
+    func forWidget() async throws -> Fix {
+        guard manager.isAuthorizedForWidgetUpdates else { throw LocationError.denied }
+        if let known = manager.location, known.timestamp.timeIntervalSinceNow > -600 {
+            return Fix(lat: known.coordinate.latitude, lon: known.coordinate.longitude, date: known.timestamp)
+        }
+        return try await request(manager.authorizationStatus, timeout: 8)
+    }
+
+    private func request(_ status: CLAuthorizationStatus, timeout: Int) async throws -> Fix {
         let id = UUID()
         return try await withCheckedThrowingContinuation { continuation in
             waiting[id] = continuation
             if status == .notDetermined { manager.requestWhenInUseAuthorization() } else { manager.requestLocation() }
             Task { [weak self] in
-                // Beim ersten Mal braucht die Abfrage Zeit zum Lesen.
-                try? await Task.sleep(for: .seconds(status == .notDetermined ? 60 : 12))
+                try? await Task.sleep(for: .seconds(timeout))
                 self?.waiting.removeValue(forKey: id)?.resume(throwing: LocationError.unavailable)
             }
         }

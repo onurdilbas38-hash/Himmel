@@ -7,7 +7,7 @@ settings:
   base:
     # Muss zur App-ID im Apple-Entwicklerkonto passen. Das Widget hängt „.widgets“ an.
     APP_BUNDLE_ID: de.onurdilbas.wetter
-    MARKETING_VERSION: "1.0"
+    MARKETING_VERSION: "1.1"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -61,6 +61,8 @@ targets:
         CFBundleDevelopmentRegion: de
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSWidgetWantsLocation: true
+        NSLocationWhenInUseUsageDescription: Himmel zeigt damit im Widget das Wetter an deinem aktuellen Ort. Gesendet wird nur eine auf etwa 1 km gerundete Position.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
 schemes:
